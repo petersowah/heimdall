@@ -2,8 +2,10 @@
 
 namespace PeterSowah\Heimdall\Models;
 
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Str;
 
 class Check extends Model
 {
@@ -25,6 +27,13 @@ class Check extends Model
             'checked_at' => 'datetime',
             'raw_data' => 'array',
         ];
+    }
+
+    protected function message(): Attribute
+    {
+        return Attribute::make(
+            set: fn (?string $value) => $value === null ? null : Str::limit($value, 250),
+        );
     }
 
     public function domain(): BelongsTo

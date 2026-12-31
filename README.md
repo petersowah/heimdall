@@ -35,7 +35,13 @@ Publish the dashboard assets (required, the dashboard loads them from `public/ve
 php artisan vendor:publish --tag=heimdall-assets
 ```
 
-Re-run this after every update so the dashboard matches the installed version. Adding `@php artisan vendor:publish --tag=heimdall-assets --force` to your `post-update-cmd` Composer script does it for you.
+After every update, re-publish with `--force` so the dashboard matches the installed version:
+
+```bash
+php artisan vendor:publish --tag=heimdall-assets --force
+```
+
+Adding `@php artisan vendor:publish --tag=heimdall-assets --force` to your `post-update-cmd` Composer script does it for you.
 
 Make sure the Laravel scheduler and a queue worker are running, since checks are dispatched by the scheduler and executed on the queue:
 

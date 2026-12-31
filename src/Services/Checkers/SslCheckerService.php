@@ -5,23 +5,42 @@ namespace PeterSowah\Heimdall\Services\Checkers;
 use Exception;
 use PeterSowah\Heimdall\Models\Domain;
 use PeterSowah\Heimdall\Support\HostGuard;
+use PeterSowah\Heimdall\Support\HostNotAllowedException;
 
 class SslCheckerService
 {
     public function check(Domain $domain): array
     {
-        if (! HostGuard::isAllowed($domain->name)) {
-            return $this->result('error', null, 'Host resolves to a private or reserved address');
+        try {
+            $addresses = HostGuard::allowedAddresses($domain->name);
+        } catch (HostNotAllowedException $e) {
+            return $this->result('error', null, $e->getMessage());
+        }
+
+        $candidates = $addresses ?: [$domain->name];
+
+        if (count($candidates) === 1) {
+            $candidates[] = $candidates[0];
         }
 
         try {
-            $verified = $this->fetchCertificate($domain->name, true);
+            foreach ($candidates as $target) {
+                $verified = $this->fetchCertificate($domain->name, $target, true);
+
+                if ($verified['cert'] || $verified['verification_failed']) {
+                    break;
+                }
+            }
 
             if ($verified['cert']) {
                 return $this->evaluate($verified['cert']);
             }
 
-            $unverified = $this->fetchCertificate($domain->name, false);
+            if (! $verified['verification_failed']) {
+                return $this->result('error', null, 'Cannot connect: '.($verified['error'] ?? 'no certificate presented'));
+            }
+
+            $unverified = $this->fetchCertificate($domain->name, $target, false);
 
             if (! $unverified['cert']) {
                 return $this->result('error', null, 'Cannot connect: '.($unverified['error'] ?? $verified['error'] ?? 'no certificate presented'));
@@ -65,7 +84,7 @@ class SslCheckerService
         return $this->result($status, $daysUntilExpiry, "SSL expires in {$daysUntilExpiry} days ({$commonName})", $rawData);
     }
 
-    protected function fetchCertificate(string $host, bool $verify): array
+    protected function fetchCertificate(string $host, string $address, bool $verify): array
     {
         $context = stream_context_create([
             'ssl' => [
@@ -85,13 +104,17 @@ class SslCheckerService
         });
 
         try {
-            $socket = stream_socket_client("ssl://{$host}:443", $errno, $errstr, 10, STREAM_CLIENT_CONNECT, $context);
+            $socket = stream_socket_client('ssl://'.HostGuard::formatForUrl($address).':443', $errno, $errstr, 10, STREAM_CLIENT_CONNECT, $context);
         } finally {
             restore_error_handler();
         }
 
         if (! $socket) {
-            return ['cert' => null, 'error' => $this->describeFailure($warnings, $errstr)];
+            return [
+                'cert' => null,
+                'error' => $this->describeFailure($warnings, $errstr),
+                'verification_failed' => $this->isVerificationFailure($warnings, $errno),
+            ];
         }
 
         $params = stream_context_get_params($socket);
@@ -99,7 +122,22 @@ class SslCheckerService
 
         $cert = openssl_x509_parse($params['options']['ssl']['peer_certificate'] ?? '');
 
-        return ['cert' => $cert ?: null, 'error' => null];
+        return ['cert' => $cert ?: null, 'error' => null, 'verification_failed' => false];
+    }
+
+    protected function isVerificationFailure(array $warnings, int $errno): bool
+    {
+        if ($errno !== 0) {
+            return false;
+        }
+
+        foreach ($warnings as $warning) {
+            if (preg_match('/certificate verify failed|did not match expected|self[- ]signed|unable to get local issuer|certificate has expired|unable to verify/i', $warning)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     protected function describeFailure(array $warnings, ?string $errstr): ?string

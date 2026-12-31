@@ -27,7 +27,7 @@ class RunChecksCommand extends Command
                     $query->whereNull('last_checked_at')
                         ->orWhereNull('last_expiry_checked_at')
                         ->orWhere('last_expiry_checked_at', '<=', $now->copy()->subHours($expiryHours))
-                        ->orWhere('last_checked_at', '<=', $now->copy()->subMinute());
+                        ->orWhere('last_checked_at', '<=', $now->copy()->subMinute()->addSeconds(5));
                 });
             })
             ->chunkById(100, function ($domains) use ($now, $force, $expiryHours, &$dispatched) {

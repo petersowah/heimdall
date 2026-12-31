@@ -6,6 +6,7 @@ use Exception;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use PeterSowah\Heimdall\Models\Domain;
+use PeterSowah\Heimdall\Support\HostGuard;
 
 class WhoisCheckerService
 {
@@ -32,24 +33,39 @@ class WhoisCheckerService
     {
         try {
             $tld = strtolower(substr(strrchr($domainName, '.'), 1));
-            $whoisServer = $this->resolveWhoisServer($tld);
 
             $rawResponse = '';
             $expiryDate = null;
+            $whoisError = null;
 
-            if ($whoisServer !== null) {
-                $rawResponse = $this->query($whoisServer, $domainName);
+            try {
+                $whoisServer = $this->resolveWhoisServer($tld);
 
-                $referral = $this->parseReferral($rawResponse);
-                if ($referral && strcasecmp($referral, $whoisServer) !== 0 && ! $this->parseExpiryDate($rawResponse)) {
-                    $rawResponse = $this->query($referral, $domainName) ?: $rawResponse;
+                if ($whoisServer !== null) {
+                    $rawResponse = $this->query($whoisServer, $domainName);
+
+                    $referral = $this->parseReferral($rawResponse);
+                    if ($referral && strcasecmp($referral, $whoisServer) !== 0 && ! $this->parseExpiryDate($rawResponse)) {
+                        $rawResponse = $this->query($referral, $domainName) ?: $rawResponse;
+                    }
+
+                    $expiryDate = $this->parseExpiryDate($rawResponse);
                 }
-
-                $expiryDate = $this->parseExpiryDate($rawResponse);
+            } catch (Exception $e) {
+                $whoisError = $e->getMessage();
             }
 
             if (! $expiryDate) {
                 $expiryDate = $this->rdapExpiry($domainName, $tld);
+            }
+
+            if (! $expiryDate && $whoisError !== null) {
+                return [
+                    'status' => 'error',
+                    'value' => null,
+                    'message' => $whoisError,
+                    'raw_data' => [],
+                ];
             }
 
             if (! $expiryDate) {
@@ -90,7 +106,10 @@ class WhoisCheckerService
 
     protected function query(string $server, string $query): string
     {
-        $socket = @fsockopen($server, 43, $errno, $errstr, 10);
+        $addresses = HostGuard::allowedAddresses($server);
+        $target = isset($addresses[0]) ? HostGuard::formatForUrl($addresses[0]) : $server;
+
+        $socket = @fsockopen($target, 43, $errno, $errstr, 10);
 
         if (! $socket) {
             throw new Exception("WHOIS connection to {$server} failed: {$errstr}");
@@ -145,13 +164,19 @@ class WhoisCheckerService
 
     protected function rdapBaseUrl(string $tld): ?string
     {
-        $services = Cache::remember('heimdall:rdap-bootstrap', now()->addDays(7), function () {
+        $services = Cache::get('heimdall:rdap-bootstrap');
+
+        if (! is_array($services) || $services === []) {
             try {
-                return Http::timeout(10)->get('https://data.iana.org/rdap/dns.json')->json('services', []);
+                $services = Http::timeout(10)->get('https://data.iana.org/rdap/dns.json')->json('services', []);
             } catch (Exception) {
-                return [];
+                $services = [];
             }
-        });
+
+            if (is_array($services) && $services !== []) {
+                Cache::put('heimdall:rdap-bootstrap', $services, now()->addDays(7));
+            }
+        }
 
         foreach ($services ?: [] as [$tlds, $urls]) {
             if (in_array($tld, $tlds, true)) {
@@ -171,7 +196,9 @@ class WhoisCheckerService
     protected function parseReferral(string $raw): ?string
     {
         if (preg_match('/^[ \t]*(?:Registrar WHOIS Server|whois|refer):[ \t]*([a-z0-9.-]+)[ \t]*\r?$/im', $raw, $matches)) {
-            return strtolower($matches[1]);
+            $host = strtolower(rtrim($matches[1], '.'));
+
+            return HostGuard::isValidHostname($host) ? $host : null;
         }
 
         return null;
@@ -194,9 +221,20 @@ class WhoisCheckerService
             return $servers[$tld];
         }
 
-        return Cache::remember("heimdall:whois-server:{$tld}", now()->addDays(7), function () use ($tld) {
-            return $this->parseReferral($this->query('whois.iana.org', $tld)) ?? '';
-        }) ?: null;
+        $cacheKey = "heimdall:whois-server:{$tld}";
+        $cached = Cache::get($cacheKey);
+
+        if (is_string($cached) && $cached !== '') {
+            return $cached;
+        }
+
+        $server = $this->parseReferral($this->query('whois.iana.org', $tld));
+
+        if ($server !== null) {
+            Cache::put($cacheKey, $server, now()->addDays(7));
+        }
+
+        return $server;
     }
 
     protected function parseExpiryDate(string $raw): ?int

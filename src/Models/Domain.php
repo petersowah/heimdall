@@ -28,6 +28,7 @@ class Domain extends Model
         return [
             'last_checked_at' => 'datetime',
             'last_expiry_checked_at' => 'datetime',
+            'pending_dns_notifications' => 'array',
             'is_active' => 'boolean',
             'notify_ssl' => 'boolean',
             'notify_domain_expiry' => 'boolean',

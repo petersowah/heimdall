@@ -14,6 +14,13 @@ class TelegramNotificationService
 {
     use HasAlertCooldown;
 
+    public function isConfigured(Domain $domain): bool
+    {
+        $setting = NotificationSetting::where('user_id', $domain->user_id)->first();
+
+        return (bool) ($setting?->telegram_bot_token && $setting?->telegram_chat_id);
+    }
+
     public function send(Domain $domain, string $alertType, string $message, array $fields = []): bool
     {
         $setting = NotificationSetting::where('user_id', $domain->user_id)->first();

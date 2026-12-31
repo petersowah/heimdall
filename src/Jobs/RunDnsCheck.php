@@ -2,6 +2,7 @@
 
 namespace PeterSowah\Heimdall\Jobs;
 
+use Carbon\Carbon;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use PeterSowah\Heimdall\Models\Check;
@@ -49,13 +50,15 @@ class RunDnsCheck implements ShouldQueue
             return;
         }
 
+        $channels = ['slack' => $slack, 'telegram' => $telegram, 'email' => $email];
+
         if ($result['raw_data']['changed'] ?? false) {
-            $slack->send($this->domain, 'dns_changed', $result['message']);
-            $telegram->send($this->domain, 'dns_changed', $result['message']);
-            $email->send($this->domain, 'dns_changed', $result['message']);
+            $this->deliverChange($channels, array_keys($channels), $result['message'], now()->toIso8601String());
 
             return;
         }
+
+        $this->retryPendingChange($channels);
 
         if (in_array($result['status'], ['critical', 'error'])) {
             $alertType = "dns_{$result['status']}";
@@ -64,5 +67,50 @@ class RunDnsCheck implements ShouldQueue
             $telegram->send($this->domain, $alertType, $result['message']);
             $email->send($this->domain, $alertType, $result['message']);
         }
+    }
+
+    protected function deliverChange(array $channels, array $names, string $message, string $since): void
+    {
+        $failed = [];
+
+        foreach ($names as $name) {
+            $channel = $channels[$name] ?? null;
+
+            if ($channel === null) {
+                continue;
+            }
+
+            if (! $channel->send($this->domain, 'dns_changed', $message) && $channel->isConfigured($this->domain)) {
+                $failed[] = $name;
+            }
+        }
+
+        $this->domain->forceFill([
+            'pending_dns_notifications' => $failed === [] ? null : [
+                'message' => $message,
+                'channels' => $failed,
+                'since' => $since,
+            ],
+        ])->save();
+    }
+
+    protected function retryPendingChange(array $channels): void
+    {
+        $pending = $this->domain->pending_dns_notifications;
+
+        if (! is_array($pending) || empty($pending['channels']) || empty($pending['message'])) {
+            return;
+        }
+
+        $since = Carbon::parse($pending['since'] ?? now());
+        $hours = max(1, (int) config('heimdall.alert_cooldown_hours', 24));
+
+        if ($since->lt(now()->subHours($hours))) {
+            $this->domain->forceFill(['pending_dns_notifications' => null])->save();
+
+            return;
+        }
+
+        $this->deliverChange($channels, $pending['channels'], $pending['message'], $since->toIso8601String());
     }
 }

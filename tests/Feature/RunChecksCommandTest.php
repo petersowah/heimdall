@@ -102,3 +102,15 @@ it('registers itself with the scheduler', function () {
     expect($events)->toHaveCount(1)
         ->and($events->first()->expression)->toBe('* * * * *');
 });
+
+it('does not skip one minute domains checked slightly less than a minute ago', function () {
+    heimdallDomain([
+        'check_interval_minutes' => 1,
+        'last_checked_at' => now()->subSeconds(58),
+        'last_expiry_checked_at' => now()->subHour(),
+    ]);
+
+    $this->artisan('heimdall:check')->assertSuccessful();
+
+    Queue::assertPushed(RunUptimeCheck::class, 1);
+});

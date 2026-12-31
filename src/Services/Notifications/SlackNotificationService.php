@@ -14,6 +14,11 @@ class SlackNotificationService
 {
     use HasAlertCooldown;
 
+    public function isConfigured(Domain $domain): bool
+    {
+        return (bool) NotificationSetting::where('user_id', $domain->user_id)->first()?->slack_webhook_url;
+    }
+
     public function send(Domain $domain, string $alertType, string $message, array $fields = []): bool
     {
         $setting = NotificationSetting::where('user_id', $domain->user_id)->first();

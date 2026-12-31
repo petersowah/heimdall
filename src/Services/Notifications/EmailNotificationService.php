@@ -15,6 +15,11 @@ class EmailNotificationService
 {
     use HasAlertCooldown;
 
+    public function isConfigured(Domain $domain): bool
+    {
+        return $this->resolveRecipients($domain) !== [];
+    }
+
     public function send(Domain $domain, string $alertType, string $message, array $fields = []): bool
     {
         $recipients = $this->resolveRecipients($domain);

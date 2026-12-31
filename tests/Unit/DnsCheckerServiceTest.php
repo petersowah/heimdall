@@ -76,3 +76,54 @@ it('is critical when no records are found', function () {
 
     expect($result['status'])->toBe('critical');
 });
+
+it('reports an error instead of a removal when a record lookup fails', function () use ($original) {
+    $previous = fakeDns($original)->check(new Domain(['name' => 'example.com']))['raw_data'];
+
+    $service = new class extends DnsCheckerService
+    {
+        protected function query(string $host, int $type): array|false
+        {
+            return match ($type) {
+                DNS_A => [['type' => 'A', 'ip' => '93.184.216.34']],
+                DNS_NS => false,
+                default => [],
+            };
+        }
+    };
+
+    $result = $service->check(new Domain(['name' => 'example.com']), $previous);
+
+    expect($result['status'])->toBe('error')
+        ->and($result['message'])->toBe('DNS lookup for NS records failed')
+        ->and($result['raw_data'])->toBe([]);
+});
+
+it('retries a failed record lookup once before giving up', function () {
+    $service = new class extends DnsCheckerService
+    {
+        public int $nsCalls = 0;
+
+        protected function query(string $host, int $type): array|false
+        {
+            if ($type === DNS_NS && ++$this->nsCalls === 1) {
+                return false;
+            }
+
+            return $type === DNS_A ? [['type' => 'A', 'ip' => '93.184.216.34']] : [];
+        }
+    };
+
+    expect($service->check(new Domain(['name' => 'example.com']))['status'])->toBe('ok')
+        ->and($service->nsCalls)->toBe(2);
+});
+
+it('keeps the change message short and the full diff in raw data', function () {
+    $many = array_map(fn ($i) => ['type' => 'NS', 'target' => "ns{$i}.a-rather-long-nameserver-hostname.example.net"], range(1, 8));
+    $previous = fakeDns([['type' => 'A', 'ip' => '93.184.216.34']])->check(new Domain(['name' => 'example.com']))['raw_data'];
+
+    $result = fakeDns(array_merge([['type' => 'A', 'ip' => '93.184.216.34']], $many))->check(new Domain(['name' => 'example.com']), $previous);
+
+    expect(mb_strlen($result['message']))->toBeLessThanOrEqual(255)
+        ->and($result['raw_data']['added'])->toHaveCount(8);
+});

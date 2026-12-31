@@ -3,10 +3,20 @@
 namespace PeterSowah\Heimdall\Services\Checkers;
 
 use Exception;
+use Illuminate\Support\Str;
 use PeterSowah\Heimdall\Models\Domain;
+use RuntimeException;
 
 class DnsCheckerService
 {
+    public const RECORD_TYPES = [
+        'A' => DNS_A,
+        'AAAA' => DNS_AAAA,
+        'MX' => DNS_MX,
+        'NS' => DNS_NS,
+        'CNAME' => DNS_CNAME,
+    ];
+
     public function check(Domain $domain, ?array $previous = null): array
     {
         try {
@@ -98,14 +108,26 @@ class DnsCheckerService
     {
         $records = [];
 
-        foreach ([DNS_A, DNS_AAAA, DNS_MX, DNS_NS, DNS_CNAME] as $type) {
-            $result = @dns_get_record($host, $type);
-            if ($result !== false) {
-                $records = array_merge($records, $result);
+        foreach (self::RECORD_TYPES as $name => $type) {
+            $result = $this->query($host, $type);
+
+            if ($result === false) {
+                $result = $this->query($host, $type);
             }
+
+            if ($result === false) {
+                throw new RuntimeException("DNS lookup for {$name} records failed");
+            }
+
+            $records = array_merge($records, $result);
         }
 
         return $records;
+    }
+
+    protected function query(string $host, int $type): array|false
+    {
+        return @dns_get_record($host, $type);
     }
 
     protected function previousFingerprint(?array $previous): ?array
@@ -133,6 +155,6 @@ class DnsCheckerService
             $parts[] = 'removed '.implode(', ', $removed);
         }
 
-        return 'DNS records changed: '.implode('; ', $parts);
+        return Str::limit('DNS records changed: '.implode('; ', $parts), 250);
     }
 }
