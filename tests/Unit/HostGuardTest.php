@@ -52,3 +52,15 @@ it('refuses hosts that do not resolve', function () {
 
     HostGuard::allowedAddresses('example.com');
 })->throws(HostNotAllowedException::class, 'Could not resolve');
+
+it('refuses a host with no address records', function () {
+    HostGuard::resolveUsing(fn () => []);
+
+    expect(HostGuard::isAllowed('example.com'))->toBeFalse();
+});
+
+it('refuses a host that resolves to a public address on one record and private on another', function () {
+    HostGuard::resolveUsing(fn () => ['93.184.216.34', '10.0.0.1']);
+
+    expect(HostGuard::isAllowed('example.com'))->toBeFalse();
+});

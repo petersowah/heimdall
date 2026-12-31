@@ -43,33 +43,13 @@ class HostGuard
 
     public static function isAllowed(string $host): bool
     {
-        if (config('heimdall.allow_private_hosts', false)) {
+        try {
+            self::allowedAddresses($host);
+
             return true;
-        }
-
-        $literal = self::ipLiteral($host);
-
-        if ($literal !== null) {
-            return self::isPublicAddress($literal);
-        }
-
-        if (! self::isValidHostname($host)) {
+        } catch (HostNotAllowedException) {
             return false;
         }
-
-        $addresses = self::resolve($host);
-
-        if ($addresses === []) {
-            return true;
-        }
-
-        foreach ($addresses as $address) {
-            if (! self::isPublicAddress($address)) {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     public static function allowedAddresses(string $host): array
