@@ -9,9 +9,17 @@ use PeterSowah\Heimdall\Mail\DomainAlertMail;
 use PeterSowah\Heimdall\Models\AlertLog;
 use PeterSowah\Heimdall\Models\Domain;
 use PeterSowah\Heimdall\Models\NotificationSetting;
+use PeterSowah\Heimdall\Services\Notifications\Concerns\HasAlertCooldown;
 
 class EmailNotificationService
 {
+    use HasAlertCooldown;
+
+    public function isConfigured(Domain $domain): bool
+    {
+        return $this->resolveRecipients($domain) !== [];
+    }
+
     public function send(Domain $domain, string $alertType, string $message, array $fields = []): bool
     {
         $recipients = $this->resolveRecipients($domain);
@@ -58,14 +66,5 @@ class EmailNotificationService
         $setting = NotificationSetting::where('user_id', $domain->user_id)->first();
 
         return $setting?->notification_emails ?? [];
-    }
-
-    private function isOnCooldown(Domain $domain, string $channel, string $alertType): bool
-    {
-        return $domain->alertLogs()
-            ->where('channel', $channel)
-            ->where('alert_type', $alertType)
-            ->where('sent_at', '>=', now()->subHours(24))
-            ->exists();
     }
 }

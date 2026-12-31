@@ -134,3 +134,20 @@ it('dispatches all check jobs on manual check', function () {
     Bus::assertDispatched(RunDnsCheck::class);
     Bus::assertDispatched(RunWhoisCheck::class);
 });
+
+it('rejects names that are not public hostnames', function (string $name) {
+    $this->actingAs($this->user)
+        ->postJson('/heimdall/api/domains', ['name' => $name])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('name');
+})->with(['localhost', '127.0.0.1', '169.254.169.254', 'internal', 'example.com:8080', 'exa mple.com']);
+
+it('normalises the name on update', function () {
+    $domain = Domain::create(['user_id' => $this->user->id, 'name' => 'example.com']);
+
+    $this->actingAs($this->user)
+        ->putJson("/heimdall/api/domains/{$domain->id}", ['name' => ' NEW-Example.com/ '])
+        ->assertOk();
+
+    expect($domain->fresh()->name)->toBe('new-example.com');
+});

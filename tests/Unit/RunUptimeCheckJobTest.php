@@ -128,3 +128,29 @@ it('does not notify on recovery when no open incident exists', function () {
         'raw_data' => [],
     ], makeUptimeNotifiers(0));
 });
+
+it('does not open an incident when a success interrupts the failures', function () {
+    $okResult = ['status' => 'ok', 'value' => 100, 'message' => 'ok', 'raw_data' => []];
+    $badResult = ['status' => 'critical', 'value' => null, 'message' => 'down', 'raw_data' => []];
+
+    runUptime($this->domain, $badResult, makeUptimeNotifiers(0));
+    runUptime($this->domain, $badResult, makeUptimeNotifiers(0));
+    runUptime($this->domain, $okResult, makeUptimeNotifiers(0));
+    runUptime($this->domain, $badResult, makeUptimeNotifiers(0));
+
+    expect(Incident::count())->toBe(0);
+});
+
+it('opens an incident regardless of how far apart the failed checks are', function () {
+    $badResult = ['status' => 'critical', 'value' => null, 'message' => 'down', 'raw_data' => []];
+
+    $this->travel(-2)->hours();
+    runUptime($this->domain, $badResult, makeUptimeNotifiers(0));
+    $this->travelBack();
+    $this->travel(-1)->hours();
+    runUptime($this->domain, $badResult, makeUptimeNotifiers(0));
+    $this->travelBack();
+    runUptime($this->domain, $badResult, makeUptimeNotifiers(1));
+
+    expect(Incident::count())->toBe(1);
+});

@@ -27,12 +27,16 @@ class NotificationSettingController extends Controller
     public function update(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'slack_webhook_url' => ['nullable', 'url', 'max:500'],
-            'telegram_bot_token' => ['nullable', 'string', 'max:100'],
+            'slack_webhook_url' => ['nullable', 'url', 'max:500', 'starts_with:https://hooks.slack.com/'],
+            'telegram_bot_token' => ['nullable', 'string', 'max:100', 'regex:/^\d+:[A-Za-z0-9_-]+$/'],
             'telegram_chat_id' => ['nullable', 'string', 'max:100'],
             'notification_emails' => ['nullable', 'array'],
             'notification_emails.*' => ['email'],
         ]);
+
+        if (! $request->filled('telegram_bot_token')) {
+            unset($validated['telegram_bot_token']);
+        }
 
         NotificationSetting::updateOrCreate(
             ['user_id' => $request->user()->id],

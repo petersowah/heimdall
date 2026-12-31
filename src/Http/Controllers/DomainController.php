@@ -8,12 +8,10 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Routing\Controller;
 use Illuminate\Validation\Rule;
-use PeterSowah\Heimdall\Jobs\RunDnsCheck;
-use PeterSowah\Heimdall\Jobs\RunSslCheck;
-use PeterSowah\Heimdall\Jobs\RunUptimeCheck;
-use PeterSowah\Heimdall\Jobs\RunWhoisCheck;
+use PeterSowah\Heimdall\Heimdall;
 use PeterSowah\Heimdall\Models\Domain;
 use PeterSowah\Heimdall\Resources\DomainResource;
+use PeterSowah\Heimdall\Support\HostGuard;
 
 class DomainController extends Controller
 {
@@ -44,7 +42,7 @@ class DomainController extends Controller
         $request->merge(['name' => strtolower(trim((string) $request->input('name', ''), '/. '))]);
 
         $validated = $request->validate([
-            'name' => ['required', 'string', 'max:253', Rule::unique('heimdall_domains')->where('user_id', $request->user()->id)],
+            'name' => ['required', 'string', 'max:253', 'regex:'.HostGuard::HOSTNAME_PATTERN, Rule::unique('heimdall_domains')->where('user_id', $request->user()->id)],
             'check_interval_minutes' => ['integer', 'min:1', 'max:1440'],
             'notify_ssl' => ['boolean'],
             'notify_domain_expiry' => ['boolean'],
@@ -55,10 +53,7 @@ class DomainController extends Controller
         $validated['user_id'] = $request->user()->id;
         $domain = Domain::create($validated);
 
-        RunSslCheck::dispatch($domain);
-        RunUptimeCheck::dispatch($domain);
-        RunDnsCheck::dispatch($domain);
-        RunWhoisCheck::dispatch($domain);
+        Heimdall::dispatchChecks($domain);
 
         return new DomainResource($domain->load(['latestChecks', 'incidents']));
     }
@@ -74,8 +69,12 @@ class DomainController extends Controller
     {
         $this->authorize('update', $domain);
 
+        if ($request->has('name')) {
+            $request->merge(['name' => strtolower(trim((string) $request->input('name'), '/. '))]);
+        }
+
         $validated = $request->validate([
-            'name' => ['string', 'max:253', Rule::unique('heimdall_domains')->where('user_id', $request->user()->id)->ignore($domain->id)],
+            'name' => ['string', 'max:253', 'regex:'.HostGuard::HOSTNAME_PATTERN, Rule::unique('heimdall_domains')->where('user_id', $request->user()->id)->ignore($domain->id)],
             'is_active' => ['boolean'],
             'check_interval_minutes' => ['integer', 'min:1', 'max:1440'],
             'notify_ssl' => ['boolean'],
@@ -102,10 +101,7 @@ class DomainController extends Controller
     {
         $this->authorize('update', $domain);
 
-        RunSslCheck::dispatch($domain);
-        RunUptimeCheck::dispatch($domain);
-        RunDnsCheck::dispatch($domain);
-        RunWhoisCheck::dispatch($domain);
+        Heimdall::dispatchChecks($domain);
 
         return response()->json(['message' => 'Checks dispatched']);
     }

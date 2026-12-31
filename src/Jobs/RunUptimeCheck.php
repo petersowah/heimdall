@@ -55,18 +55,23 @@ class RunUptimeCheck implements ShouldQueue
         TelegramNotificationService $telegram,
         EmailNotificationService $email
     ): void {
-        $recentFailures = $this->domain->checks()
+        $threshold = max(1, (int) config('heimdall.uptime_failure_threshold', 3));
+
+        $recentStatuses = $this->domain->checks()
             ->where('type', 'uptime')
-            ->where('status', 'critical')
-            ->where('checked_at', '>=', now()->subMinutes(20))
-            ->count();
+            ->latest('id')
+            ->limit($threshold)
+            ->pluck('status');
+
+        $consecutiveFailures = $recentStatuses->count() === $threshold
+            && $recentStatuses->every(fn ($status) => in_array($status, ['critical', 'error']));
 
         $openIncident = $this->domain->incidents()
             ->where('type', 'uptime')
             ->where('status', 'open')
             ->first();
 
-        if ($recentFailures >= 3 && ! $openIncident) {
+        if ($consecutiveFailures && ! $openIncident) {
             Incident::create([
                 'domain_id' => $this->domain->id,
                 'type' => 'uptime',

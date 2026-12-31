@@ -2,11 +2,11 @@
 
 namespace PeterSowah\Heimdall\Tests;
 
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Orchestra\Testbench\TestCase as OrchestraTestCase;
 use PeterSowah\Heimdall\Heimdall;
 use PeterSowah\Heimdall\HeimdallServiceProvider;
+use PeterSowah\Heimdall\Support\HostGuard;
 
 abstract class TestCase extends OrchestraTestCase
 {
@@ -15,13 +15,13 @@ abstract class TestCase extends OrchestraTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        Model::unguard();
         Heimdall::auth(fn () => true);
+        HostGuard::resolveUsing(fn () => ['93.184.216.34']);
     }
 
     protected function tearDown(): void
     {
-        Model::reguard();
+        HostGuard::resolveUsing(null);
         parent::tearDown();
     }
 

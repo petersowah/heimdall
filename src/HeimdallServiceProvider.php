@@ -2,8 +2,10 @@
 
 namespace PeterSowah\Heimdall;
 
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
+use PeterSowah\Heimdall\Console\RunChecksCommand;
 use PeterSowah\Heimdall\Models\Domain;
 use PeterSowah\Heimdall\Policies\DomainPolicy;
 
@@ -31,5 +33,15 @@ class HeimdallServiceProvider extends ServiceProvider
         Gate::policy(Domain::class, DomainPolicy::class);
 
         Gate::define('viewHeimdall', fn ($user) => Heimdall::check($user));
+
+        if ($this->app->runningInConsole()) {
+            $this->commands([RunChecksCommand::class]);
+        }
+
+        $this->callAfterResolving(Schedule::class, function (Schedule $schedule) {
+            if (config('heimdall.schedule', true)) {
+                $schedule->command('heimdall:check')->everyMinute()->withoutOverlapping()->runInBackground();
+            }
+        });
     }
 }
