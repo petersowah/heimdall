@@ -3,6 +3,7 @@
 namespace PeterSowah\Heimdall\Models;
 
 use App\Models\User;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -25,6 +26,8 @@ class Domain extends Model
     protected function casts(): array
     {
         return [
+            'last_checked_at' => 'datetime',
+            'last_expiry_checked_at' => 'datetime',
             'is_active' => 'boolean',
             'notify_ssl' => 'boolean',
             'notify_domain_expiry' => 'boolean',
@@ -36,6 +39,23 @@ class Domain extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(config('auth.providers.users.model', User::class));
+    }
+
+    public function isDueForCheck(CarbonInterface $now): bool
+    {
+        if ($this->last_checked_at === null) {
+            return true;
+        }
+
+        $interval = max(1, (int) $this->check_interval_minutes);
+
+        return $this->last_checked_at->copy()->addMinutes($interval)->lte($now->copy()->addSeconds(5));
+    }
+
+    public function isDueForExpiryCheck(CarbonInterface $now, int $hours): bool
+    {
+        return $this->last_expiry_checked_at === null
+            || $this->last_expiry_checked_at->copy()->addHours($hours)->lte($now);
     }
 
     public function checks(): HasMany

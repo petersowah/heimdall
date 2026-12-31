@@ -8,9 +8,12 @@ use Illuminate\Support\Facades\Log;
 use PeterSowah\Heimdall\Models\AlertLog;
 use PeterSowah\Heimdall\Models\Domain;
 use PeterSowah\Heimdall\Models\NotificationSetting;
+use PeterSowah\Heimdall\Services\Notifications\Concerns\HasAlertCooldown;
 
 class SlackNotificationService
 {
+    use HasAlertCooldown;
+
     public function send(Domain $domain, string $alertType, string $message, array $fields = []): bool
     {
         $setting = NotificationSetting::where('user_id', $domain->user_id)->first();
@@ -67,15 +70,6 @@ class SlackNotificationService
         }
 
         return false;
-    }
-
-    private function isOnCooldown(Domain $domain, string $channel, string $alertType): bool
-    {
-        return $domain->alertLogs()
-            ->where('channel', $channel)
-            ->where('alert_type', $alertType)
-            ->where('sent_at', '>=', now()->subHours(24))
-            ->exists();
     }
 
     private function statusEmoji(string $alertType): string

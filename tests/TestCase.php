@@ -2,7 +2,6 @@
 
 namespace PeterSowah\Heimdall\Tests;
 
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Orchestra\Testbench\TestCase as OrchestraTestCase;
 use PeterSowah\Heimdall\Heimdall;
@@ -15,14 +14,7 @@ abstract class TestCase extends OrchestraTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        Model::unguard();
         Heimdall::auth(fn () => true);
-    }
-
-    protected function tearDown(): void
-    {
-        Model::reguard();
-        parent::tearDown();
     }
 
     protected function getPackageProviders($app): array

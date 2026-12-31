@@ -39,9 +39,9 @@ class RunWhoisCheck implements ShouldQueue
             'raw_data' => $result['raw_data'],
         ]);
 
-        if ($this->domain->notify_domain_expiry && in_array($result['status'], ['warning', 'critical', 'error'])) {
+        if ($this->domain->notify_domain_expiry && $result['value'] !== null && in_array($result['status'], ['warning', 'critical'])) {
             $alertType = "domain_expiry_{$result['status']}";
-            $fields = $result['value'] !== null ? ['Days Remaining' => $result['value']] : [];
+            $fields = ['Days Remaining' => $result['value']];
 
             $slack->send($this->domain, $alertType, $result['message'], $fields);
             $telegram->send($this->domain, $alertType, $result['message'], $fields);

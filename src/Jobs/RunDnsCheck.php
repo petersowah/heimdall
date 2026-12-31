@@ -27,7 +27,13 @@ class RunDnsCheck implements ShouldQueue
             return;
         }
 
-        $result = $checker->check($this->domain);
+        $previous = $this->domain->checks()
+            ->where('type', 'dns')
+            ->whereIn('status', ['ok', 'warning'])
+            ->latest('id')
+            ->value('raw_data');
+
+        $result = $checker->check($this->domain, is_string($previous) ? json_decode($previous, true) : $previous);
 
         Check::create([
             'domain_id' => $this->domain->id,
@@ -39,7 +45,19 @@ class RunDnsCheck implements ShouldQueue
             'raw_data' => $result['raw_data'],
         ]);
 
-        if ($this->domain->notify_dns && in_array($result['status'], ['critical', 'error'])) {
+        if (! $this->domain->notify_dns) {
+            return;
+        }
+
+        if ($result['raw_data']['changed'] ?? false) {
+            $slack->send($this->domain, 'dns_changed', $result['message']);
+            $telegram->send($this->domain, 'dns_changed', $result['message']);
+            $email->send($this->domain, 'dns_changed', $result['message']);
+
+            return;
+        }
+
+        if (in_array($result['status'], ['critical', 'error'])) {
             $alertType = "dns_{$result['status']}";
 
             $slack->send($this->domain, $alertType, $result['message']);

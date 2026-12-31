@@ -2,14 +2,22 @@
 
 namespace PeterSowah\Heimdall\Models;
 
-use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['domain_id', 'type', 'status', 'checked_at', 'value', 'message', 'raw_data'])]
 class Check extends Model
 {
     protected $table = 'heimdall_checks';
+
+    protected $fillable = [
+        'domain_id',
+        'type',
+        'status',
+        'checked_at',
+        'value',
+        'message',
+        'raw_data',
+    ];
 
     protected function casts(): array
     {
